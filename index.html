@@ -83,28 +83,15 @@ a{color:#5eead4}
 </div>
 </main>
 
-<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
-const topic=code=>'muzclip/'+code;
+const CHANNEL=code=>'muzclip-'+code;
 let pickedFile=null,lastCode='';
 
-function connectMqtt(){
-  return new Promise((resolve,reject)=>{
-    let i=0;
-    const tryNext=()=>{
-      if(i>=BROKERS.length){reject(new Error('no broker'));return}
-      const client=mqtt.connect(BROKERS[i++],{connectTimeout:6000,reconnectPeriod:0,clean:true});
-      const timer=setTimeout(()=>{client.end(true);tryNext()},7000);
-      client.on('connect',()=>{clearTimeout(timer);resolve(client)});
-      client.on('error',()=>{clearTimeout(timer);client.end(true);tryNext()});
-    };
-    tryNext();
-  });
-}
-function publish(client,topicName,payload){
-  return new Promise((resolve,reject)=>client.publish(topicName,payload,{retain:true,qos:1},err=>err?reject(err):resolve()));
+async function publishChunk(code,payload){
+  const url='https://ps.pndsn.com/publish/demo/demo/0/'+CHANNEL(code)+'/0/'+encodeURIComponent(JSON.stringify(payload));
+  const r=await fetch(url);
+  if(!r.ok)throw new Error(r.status);
 }
 
 $('pasteBtn').onclick=async()=>{
@@ -122,18 +109,19 @@ function newCode(){return String(Math.floor(100000+Math.random()*900000))}
 $('send').onclick=async()=>{
   const text=$('text').value;
   if(!text.trim()&&!pickedFile){$('sendMsg').textContent='Paste some text or pick a file first.';return}
-  if(pickedFile&&pickedFile.size>2*1024*1024){$('sendMsg').textContent='File is too large (max 2 MB).';return}
+  if(pickedFile&&pickedFile.size>1024*1024){$('sendMsg').textContent='File is too large (max 1 MB).';return}
   $('send').disabled=true;$('sendMsg').textContent='Sending...';
   const code=newCode();const ts=Date.now();
   try{
-    const client=await connectMqtt();
     let fileData=null;
     if(pickedFile){
       fileData=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(pickedFile)});
     }
-    const payload=JSON.stringify({v:2,ts,text,file:pickedFile?{name:pickedFile.name,type:pickedFile.type,data:fileData}:null});
-    await publish(client,topic(code),payload);
-    client.end(true);
+    const content=JSON.stringify({text,file:pickedFile?{name:pickedFile.name,type:pickedFile.type,data:fileData}:null});
+    const chunks=[];for(let i=0;i<content.length;i+=12000)chunks.push(content.slice(i,i+12000));
+    for(let i=0;i<chunks.length;i++){
+      await publishChunk(code,{v:3,ts,part:i,parts:chunks.length,data:chunks[i]});
+    }
     lastCode=code;
     $('codeOut').textContent=code;
     $('sent').hidden=false;
@@ -152,16 +140,14 @@ $('receive').onclick=async()=>{
   if(!/^\d{6}$/.test(code)){$('recvMsg').textContent='Enter the 6-digit code.';return}
   $('receive').disabled=true;$('recvMsg').textContent='Looking up code '+code+'...';$('result').innerHTML='';
   try{
-    const client=await connectMqtt();
-    const payload=await new Promise(resolve=>{
-      const timer=setTimeout(()=>resolve(null),8000);
-      client.on('message',(t,m)=>{clearTimeout(timer);resolve(m.toString())});
-      client.subscribe(topic(code),{qos:1});
-    });
-    client.end(true);
-    if(!payload){$('recvMsg').textContent='Nothing found for this code. It may have expired or the code is wrong.';$('receive').disabled=false;return}
-    const data=JSON.parse(payload);
-    if(Date.now()-data.ts>17*60*1000){$('recvMsg').textContent='This code has expired (17 minutes). Send it again.';$('receive').disabled=false;return}
+    const r=await fetch('https://ps.pndsn.com/v2/history/sub-key/demo/channel/'+CHANNEL(code)+'?count=100');
+    const hist=await r.json();
+    const msgs=(hist[0]||[]).filter(m=>m&&m.v===3&&Date.now()-m.ts<17*60*1000);
+    if(!msgs.length){$('recvMsg').textContent='Nothing found for this code. It may have expired or the code is wrong.';$('receive').disabled=false;return}
+    const latest=Math.max(...msgs.map(m=>m.ts));
+    const parts=msgs.filter(m=>m.ts===latest).sort((a,b)=>a.part-b.part);
+    if(parts.length<parts[0].parts){$('recvMsg').textContent='Content is incomplete. Try receiving again.';$('receive').disabled=false;return}
+    const data=JSON.parse(parts.map(m=>m.data).join(''));
     $('recvMsg').textContent='Received!';
     if(data.text){
       const ta=document.createElement('textarea');ta.value=data.text;ta.readOnly=true;

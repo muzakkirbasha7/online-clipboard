@@ -10,7 +10,7 @@ Copy and paste text, images or files between devices — no sign-up, just a 6-di
 3. Open the page on another device, enter the code, and retrieve your content
 
 ## Features
-- Text, images and files up to 2 MB
+- Text, images and files up to 1 MB
 - Shareable link with the code pre-filled
 - Content auto-expires in about 17 minutes
 - Dynamic background that moves with swipe/scroll, no static image
@@ -20,4 +20,4 @@ Copy and paste text, images or files between devices — no sign-up, just a 6-di
 Anyone with the code can read the content, so do not send passwords or sensitive data.
 
 ## Tech
-HTML, CSS and JavaScript. Temporary relay via the public MQTT relay; hosted on GitHub Pages.
+HTML, CSS and JavaScript. Temporary relay via the public message relay; hosted on GitHub Pages.
