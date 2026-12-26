@@ -83,10 +83,29 @@ a{color:#5eead4}
 </div>
 </main>
 
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const $=id=>document.getElementById(id);
-const topic=code=>'muzclip-'+code;
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+const topic=code=>'muzclip/'+code;
 let pickedFile=null,lastCode='';
+
+function connectMqtt(){
+  return new Promise((resolve,reject)=>{
+    let i=0;
+    const tryNext=()=>{
+      if(i>=BROKERS.length){reject(new Error('no broker'));return}
+      const client=mqtt.connect(BROKERS[i++],{connectTimeout:6000,reconnectPeriod:0,clean:true});
+      const timer=setTimeout(()=>{client.end(true);tryNext()},7000);
+      client.on('connect',()=>{clearTimeout(timer);resolve(client)});
+      client.on('error',()=>{clearTimeout(timer);client.end(true);tryNext()});
+    };
+    tryNext();
+  });
+}
+function publish(client,topicName,payload){
+  return new Promise((resolve,reject)=>client.publish(topicName,payload,{retain:true,qos:1},err=>err?reject(err):resolve()));
+}
 
 $('pasteBtn').onclick=async()=>{
   try{$('text').value=await navigator.clipboard.readText()}
@@ -103,23 +122,18 @@ function newCode(){return String(Math.floor(100000+Math.random()*900000))}
 $('send').onclick=async()=>{
   const text=$('text').value;
   if(!text.trim()&&!pickedFile){$('sendMsg').textContent='Paste some text or pick a file first.';return}
-  if(pickedFile&&pickedFile.size>10*1024*1024){$('sendMsg').textContent='File is too large (max 10 MB).';return}
+  if(pickedFile&&pickedFile.size>2*1024*1024){$('sendMsg').textContent='File is too large (max 2 MB).';return}
   $('send').disabled=true;$('sendMsg').textContent='Sending...';
   const code=newCode();const ts=Date.now();
   try{
+    const client=await connectMqtt();
+    let fileData=null;
     if(pickedFile){
-      const r=await fetch('https://ntfy.sh/'+topic(code),{method:'PUT',headers:{'Filename':encodeURIComponent(pickedFile.name),'Title':'clipboard-file'},body:pickedFile});
-      if(!r.ok)throw new Error(r.status);
+      fileData=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(pickedFile)});
     }
-    if(text.trim()){
-      // Split long text into chunks that fit the relay message limit.
-      const chunks=[];for(let i=0;i<text.length;i+=2500)chunks.push(text.slice(i,i+2500));
-      for(let i=0;i<chunks.length;i++){
-        const payload=JSON.stringify({v:1,type:'text',ts,part:i,parts:chunks.length,data:chunks[i]});
-        const r=await fetch('https://ntfy.sh/'+topic(code),{method:'POST',body:payload});
-        if(!r.ok)throw new Error(r.status);
-      }
-    }
+    const payload=JSON.stringify({v:2,ts,text,file:pickedFile?{name:pickedFile.name,type:pickedFile.type,data:fileData}:null});
+    await publish(client,topic(code),payload);
+    client.end(true);
     lastCode=code;
     $('codeOut').textContent=code;
     $('sent').hidden=false;
@@ -138,31 +152,31 @@ $('receive').onclick=async()=>{
   if(!/^\d{6}$/.test(code)){$('recvMsg').textContent='Enter the 6-digit code.';return}
   $('receive').disabled=true;$('recvMsg').textContent='Looking up code '+code+'...';$('result').innerHTML='';
   try{
-    const r=await fetch('https://ntfy.sh/'+topic(code)+'/json?poll=1&since=20m');
-    const raw=await r.text();
-    const events=raw.trim().split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(e=>e&&e.event==='message');
-    const now=Date.now();
-    const texts=events.map(e=>{try{return JSON.parse(e.message)}catch(_){return null}}).filter(m=>m&&m.type==='text'&&now-m.ts<17*60*1000);
-    const files=events.filter(e=>e.attachment&&now-e.time*1000<17*60*1000);
-    if(!texts.length&&!files.length){$('recvMsg').textContent='Nothing found for this code. It may have expired (17 minutes) or the code is wrong.';$('receive').disabled=false;return}
+    const client=await connectMqtt();
+    const payload=await new Promise(resolve=>{
+      const timer=setTimeout(()=>resolve(null),8000);
+      client.on('message',(t,m)=>{clearTimeout(timer);resolve(m.toString())});
+      client.subscribe(topic(code),{qos:1});
+    });
+    client.end(true);
+    if(!payload){$('recvMsg').textContent='Nothing found for this code. It may have expired or the code is wrong.';$('receive').disabled=false;return}
+    const data=JSON.parse(payload);
+    if(Date.now()-data.ts>17*60*1000){$('recvMsg').textContent='This code has expired (17 minutes). Send it again.';$('receive').disabled=false;return}
     $('recvMsg').textContent='Received!';
-    if(texts.length){
-      const latest=Math.max(...texts.map(m=>m.ts));
-      const full=texts.filter(m=>m.ts===latest).sort((a,b)=>a.part-b.part).map(m=>m.data).join('');
-      const ta=document.createElement('textarea');ta.value=full;ta.readOnly=true;
+    if(data.text){
+      const ta=document.createElement('textarea');ta.value=data.text;ta.readOnly=true;
       const btn=document.createElement('button');btn.textContent='Copy text';btn.style.width='100%';btn.style.marginTop='10px';
-      btn.onclick=()=>{navigator.clipboard.writeText(full);btn.textContent='Copied!'};
+      btn.onclick=()=>{navigator.clipboard.writeText(data.text);btn.textContent='Copied!'};
       $('result').append(ta,btn);
     }
-    files.forEach(e=>{
-      const a=e.attachment;
-      if((a.type||'').startsWith('image/')){
-        const img=document.createElement('img');img.src=a.url;$('result').appendChild(img);
+    if(data.file){
+      if((data.file.type||'').startsWith('image/')){
+        const img=document.createElement('img');img.src=data.file.data;$('result').appendChild(img);
       }
       const p=document.createElement('p');
-      const link=document.createElement('a');link.href=a.url;link.download=decodeURIComponent(a.name||'file');link.textContent='⬇ Download '+(decodeURIComponent(a.name||'file'));
+      const link=document.createElement('a');link.href=data.file.data;link.download=data.file.name;link.textContent='⬇ Download '+data.file.name;
       p.appendChild(link);$('result').appendChild(p);
-    });
+    }
   }catch(e){
     $('recvMsg').textContent='Could not fetch. Check your internet and try again.';
   }
