@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Online Clipboard — Copy & Paste Between Devices</title>
+<meta name="description" content="Free online clipboard to copy and paste text, images or files between devices. No sign-up — just a 6-digit code.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(160deg,#0f172a,#134e4a);color:#e2e8f0;min-height:100vh;padding:20px;--bgx:0px;--bgy:0px}
+body::before{content:"";position:fixed;inset:-25%;z-index:-1;pointer-events:none;background:radial-gradient(circle at 15% 20%,#2dd4bf66,transparent 35%),radial-gradient(circle at 85% 15%,#38bdf844,transparent 30%),radial-gradient(circle at 80% 90%,#2dd4bf55,transparent 35%);transform:translate3d(var(--bgx),var(--bgy),0)}
+body::after{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:26px 26px;opacity:.4;transform:translate3d(calc(var(--bgx)*.5),calc(var(--bgy)*.5),0)}
+main{max-width:680px;margin:0 auto}
+h1{text-align:center;margin:10px 0 4px;font-size:34px}
+.sub{text-align:center;color:#99f6e4;margin:0 0 22px}
+.card{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:20px;margin-bottom:16px}
+h2{margin:0 0 12px;font-size:20px}
+textarea,input{width:100%;padding:13px;border-radius:12px;border:1px solid rgba(255,255,255,.22);background:rgba(2,6,23,.55);color:#e2e8f0;font-size:16px;font-family:inherit}
+textarea{min-height:130px;resize:vertical}
+button{background:#2dd4bf;color:#042f2e;border:0;padding:13px 20px;border-radius:12px;font-weight:800;cursor:pointer;font-size:15px}
+button:active{transform:scale(.98)}
+button.ghost{background:rgba(255,255,255,.13);color:#e2e8f0}
+button:disabled{opacity:.55}
+.row{display:flex;gap:10px;margin-top:12px}.row>*{flex:1}
+.code{font-size:52px;font-weight:900;letter-spacing:10px;text-align:center;color:#5eead4;margin:8px 0}
+.muted{color:#94a3b8;font-size:14px;text-align:center}
+#codeIn{font-size:30px;text-align:center;letter-spacing:8px;font-weight:800}
+#result img{max-width:100%;border-radius:12px;margin-top:10px}
+.steps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;text-align:center}
+.step{background:rgba(255,255,255,.06);border-radius:14px;padding:14px 8px}
+.step b{font-size:24px;display:block}
+.step span{color:#94a3b8;font-size:13px}
+a{color:#5eead4}
+@media(max-width:520px){.code{font-size:40px;letter-spacing:7px}}
+</style>
+</head>
+<body>
+<main>
+<h1>📋 Online Clipboard</h1>
+<p class="sub">Copy and paste between your phone, laptop and tablet — no sign-up, just a 6-digit code.</p>
+
+<div class="card">
+  <div class="steps">
+    <div class="step"><b>1️⃣</b><span>Paste text or pick a file</span></div>
+    <div class="step"><b>2️⃣</b><span>Tap Send, get a code</span></div>
+    <div class="step"><b>3️⃣</b><span>Enter code on other device</span></div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>📤 Send</h2>
+  <textarea id="text" placeholder="Paste your text here..."></textarea>
+  <div class="row">
+    <button class="ghost" id="pasteBtn">Paste from clipboard</button>
+    <button class="ghost" id="fileBtn">Add image / file</button>
+  </div>
+  <input type="file" id="file" hidden>
+  <p class="muted" id="fileName"></p>
+  <div class="row"><button id="send">Send</button></div>
+  <div id="sent" hidden>
+    <p class="muted">Your code — enter it on the other device:</p>
+    <div class="code" id="codeOut"></div>
+    <div class="row">
+      <button class="ghost" id="copyCode">Copy code</button>
+      <button class="ghost" id="copyLink">Copy link</button>
+    </div>
+    <p class="muted">Content expires in about 17 minutes.</p>
+  </div>
+  <p class="muted" id="sendMsg"></p>
+</div>
+
+<div class="card">
+  <h2>📥 Receive</h2>
+  <input id="codeIn" inputmode="numeric" maxlength="6" placeholder="6-digit code">
+  <div class="row"><button id="receive">Receive</button></div>
+  <p class="muted" id="recvMsg"></p>
+  <div id="result"></div>
+</div>
+
+<div class="card">
+  <h2>About</h2>
+  <p class="muted" style="text-align:left">Normally the clipboard only works within one device. This tool acts as a temporary shared clipboard: paste text, an image or a file, hit Send, and retrieve it on any other device with the 6-digit code. No account needed. Content auto-expires in about 17 minutes. Do not send passwords or sensitive data — anyone with the code can read it.</p>
+</div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const topic=code=>'muzclip-'+code;
+let pickedFile=null,lastCode='';
+
+$('pasteBtn').onclick=async()=>{
+  try{$('text').value=await navigator.clipboard.readText()}
+  catch(e){$('sendMsg').textContent='Clipboard access denied — long-press and paste manually.'}
+};
+$('fileBtn').onclick=()=>$('file').click();
+$('file').onchange=()=>{
+  pickedFile=$('file').files[0]||null;
+  $('fileName').textContent=pickedFile?('Selected: '+pickedFile.name+' ('+Math.round(pickedFile.size/1024)+' KB)'):'';
+};
+
+function newCode(){return String(Math.floor(100000+Math.random()*900000))}
+
+$('send').onclick=async()=>{
+  const text=$('text').value;
+  if(!text.trim()&&!pickedFile){$('sendMsg').textContent='Paste some text or pick a file first.';return}
+  if(pickedFile&&pickedFile.size>10*1024*1024){$('sendMsg').textContent='File is too large (max 10 MB).';return}
+  $('send').disabled=true;$('sendMsg').textContent='Sending...';
+  const code=newCode();const ts=Date.now();
+  try{
+    if(pickedFile){
+      const r=await fetch('https://ntfy.sh/'+topic(code),{method:'PUT',headers:{'Filename':encodeURIComponent(pickedFile.name),'Title':'clipboard-file'},body:pickedFile});
+      if(!r.ok)throw new Error(r.status);
+    }
+    if(text.trim()){
+      // Split long text into chunks that fit the relay message limit.
+      const chunks=[];for(let i=0;i<text.length;i+=2500)chunks.push(text.slice(i,i+2500));
+      for(let i=0;i<chunks.length;i++){
+        const payload=JSON.stringify({v:1,type:'text',ts,part:i,parts:chunks.length,data:chunks[i]});
+        const r=await fetch('https://ntfy.sh/'+topic(code),{method:'POST',body:payload});
+        if(!r.ok)throw new Error(r.status);
+      }
+    }
+    lastCode=code;
+    $('codeOut').textContent=code;
+    $('sent').hidden=false;
+    $('sendMsg').textContent='Sent! Open this page on your other device and enter the code.';
+  }catch(e){
+    $('sendMsg').textContent='Sending failed. Check your internet and try again.';
+  }
+  $('send').disabled=false;
+};
+
+$('copyCode').onclick=()=>navigator.clipboard.writeText(lastCode);
+$('copyLink').onclick=()=>navigator.clipboard.writeText(location.origin+location.pathname+'?code='+lastCode);
+
+$('receive').onclick=async()=>{
+  const code=$('codeIn').value.trim();
+  if(!/^\d{6}$/.test(code)){$('recvMsg').textContent='Enter the 6-digit code.';return}
+  $('receive').disabled=true;$('recvMsg').textContent='Looking up code '+code+'...';$('result').innerHTML='';
+  try{
+    const r=await fetch('https://ntfy.sh/'+topic(code)+'/json?poll=1&since=20m');
+    const raw=await r.text();
+    const events=raw.trim().split('\n').filter(Boolean).map(l=>{try{return JSON.parse(l)}catch(e){return null}}).filter(e=>e&&e.event==='message');
+    const now=Date.now();
+    const texts=events.map(e=>{try{return JSON.parse(e.message)}catch(_){return null}}).filter(m=>m&&m.type==='text'&&now-m.ts<17*60*1000);
+    const files=events.filter(e=>e.attachment&&now-e.time*1000<17*60*1000);
+    if(!texts.length&&!files.length){$('recvMsg').textContent='Nothing found for this code. It may have expired (17 minutes) or the code is wrong.';$('receive').disabled=false;return}
+    $('recvMsg').textContent='Received!';
+    if(texts.length){
+      const latest=Math.max(...texts.map(m=>m.ts));
+      const full=texts.filter(m=>m.ts===latest).sort((a,b)=>a.part-b.part).map(m=>m.data).join('');
+      const ta=document.createElement('textarea');ta.value=full;ta.readOnly=true;
+      const btn=document.createElement('button');btn.textContent='Copy text';btn.style.width='100%';btn.style.marginTop='10px';
+      btn.onclick=()=>{navigator.clipboard.writeText(full);btn.textContent='Copied!'};
+      $('result').append(ta,btn);
+    }
+    files.forEach(e=>{
+      const a=e.attachment;
+      if((a.type||'').startsWith('image/')){
+        const img=document.createElement('img');img.src=a.url;$('result').appendChild(img);
+      }
+      const p=document.createElement('p');
+      const link=document.createElement('a');link.href=a.url;link.download=decodeURIComponent(a.name||'file');link.textContent='⬇ Download '+(decodeURIComponent(a.name||'file'));
+      p.appendChild(link);$('result').appendChild(p);
+    });
+  }catch(e){
+    $('recvMsg').textContent='Could not fetch. Check your internet and try again.';
+  }
+  $('receive').disabled=false;
+};
+
+// Opened from a shared link? Pre-fill the code.
+const q=new URLSearchParams(location.search).get('code');
+if(q&&/^\d{6}$/.test(q)){$('codeIn').value=q;$('receive').click()}
+
+// Dynamic background: moves with swipe / scroll / mouse.
+(function(){let tx=0,ty=0,cx=0,cy=0;
+function target(){const max=Math.max(document.documentElement.scrollHeight-innerHeight,1);const p=scrollY/max;ty=-p*160;tx=Math.sin(p*Math.PI*2)*60}
+addEventListener('scroll',target,{passive:true});
+addEventListener('touchmove',e=>{const t=e.touches[0];tx=(t.clientX/innerWidth-.5)*90;ty=(t.clientY/innerHeight-.5)*90},{passive:true});
+addEventListener('mousemove',e=>{tx=(e.clientX/innerWidth-.5)*70;ty=(e.clientY/innerHeight-.5)*70});
+(function loop(){cx+=(tx-cx)*.06;cy+=(ty-cy)*.06;document.body.style.setProperty('--bgx',cx.toFixed(1)+'px');document.body.style.setProperty('--bgy',cy.toFixed(1)+'px');requestAnimationFrame(loop)})();
+target();})();
+</script>
+</body>
+</html>
