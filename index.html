@@ -173,14 +173,26 @@ $('receive').onclick=async()=>{
 const q=new URLSearchParams(location.search).get('code');
 if(q&&/^\d{6}$/.test(q)){$('codeIn').value=q;$('receive').click()}
 
-// Dynamic background: moves with swipe / scroll / mouse.
-(function(){let tx=0,ty=0,cx=0,cy=0;
-function target(){const max=Math.max(document.documentElement.scrollHeight-innerHeight,1);const p=scrollY/max;ty=-p*160;tx=Math.sin(p*Math.PI*2)*60}
-addEventListener('scroll',target,{passive:true});
-addEventListener('touchmove',e=>{const t=e.touches[0];tx=(t.clientX/innerWidth-.5)*90;ty=(t.clientY/innerHeight-.5)*90},{passive:true});
-addEventListener('mousemove',e=>{tx=(e.clientX/innerWidth-.5)*70;ty=(e.clientY/innerHeight-.5)*70});
-(function loop(){cx+=(tx-cx)*.06;cy+=(ty-cy)*.06;document.body.style.setProperty('--bgx',cx.toFixed(1)+'px');document.body.style.setProperty('--bgy',cy.toFixed(1)+'px');requestAnimationFrame(loop)})();
-target();})();
+// Dynamic background: smooth parallax that follows scroll only.
+(function(){
+  let targetY=0,currentY=0,raf=null;
+  function onScroll(){
+    const max=Math.max(document.documentElement.scrollHeight-innerHeight,1);
+    targetY=-(scrollY/max)*70;
+    if(!raf)raf=requestAnimationFrame(loop);
+  }
+  function loop(){
+    currentY+=(targetY-currentY)*0.045;
+    if(Math.abs(targetY-currentY)<0.05){currentY=targetY;raf=null}
+    else raf=requestAnimationFrame(loop);
+    document.body.style.setProperty('--bgy',currentY.toFixed(1)+'px');
+    document.body.style.setProperty('--bgx',(currentY*-0.25).toFixed(1)+'px');
+  }
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    addEventListener('scroll',onScroll,{passive:true});
+    onScroll();
+  }
+})();
 </script>
 </body>
 </html>
